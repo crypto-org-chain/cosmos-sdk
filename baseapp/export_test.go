@@ -10,6 +10,10 @@ import (
 	"go.opentelemetry.io/otel/metric/noop"
 )
 
+func (app *BaseApp) PrepareCheckState() {
+	app.prepareCheckState()
+}
+
 type countingCounter struct {
 	noop.Int64Counter
 	total atomic.Int64

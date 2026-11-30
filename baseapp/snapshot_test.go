@@ -316,7 +316,6 @@ func TestABCI_ApplySnapshotChunk(t *testing.T) {
 	applySnapshotChunks(t, srcSuite.baseApp, targetSuite.baseApp, snapshot)
 }
 
-// offerLatestSnapshot begins restoring the source's latest snapshot in the target.
 func offerLatestSnapshot(t *testing.T, source, target *baseapp.BaseApp) *abci.Snapshot {
 	t.Helper()
 
@@ -331,7 +330,6 @@ func offerLatestSnapshot(t *testing.T, source, target *baseapp.BaseApp) *abci.Sn
 	return snapshot
 }
 
-// applySnapshotChunks finishes the restore: the target ends on the source's commit.
 func applySnapshotChunks(t *testing.T, source, target *baseapp.BaseApp, snapshot *abci.Snapshot) {
 	t.Helper()
 

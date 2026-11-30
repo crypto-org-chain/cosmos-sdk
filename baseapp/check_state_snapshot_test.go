@@ -39,6 +39,8 @@ type CheckStateSnapshotSuite struct {
 	app     *baseapp.BaseApp
 	cms     *baseapptestutil.ClosableCommitMultiStore
 	txBytes []byte
+	// db and paramDB outlive the app, so openApp can restart it on them.
+	db, paramDB *dbm.MemDB
 
 	// antePanic, when set, is what the ante handler panics with.
 	antePanic any
@@ -85,6 +87,12 @@ func (s *CheckStateSnapshotSuite) newApp(unclosableBranches bool, opts ...func(*
 	s.prepareCheckState = nil
 	s.checkRead = nil
 
+	s.db, s.paramDB = dbm.NewMemDB(), dbm.NewMemDB()
+	s.openApp(unclosableBranches, opts...)
+}
+
+// openApp called again is a node restart: the new app loads the last commit and gets no InitChain.
+func (s *CheckStateSnapshotSuite) openApp(unclosableBranches bool, opts ...func(*baseapp.BaseApp)) {
 	wire := func(app *baseapp.BaseApp) {
 		app.SetPrepareCheckStater(func(ctx sdk.Context) {
 			if s.prepareCheckState != nil {
@@ -111,7 +119,7 @@ func (s *CheckStateSnapshotSuite) newApp(unclosableBranches bool, opts ...func(*
 			return ctx, nil
 		})
 	}
-	bas := NewBaseAppSuite(s.T(), append([]func(*baseapp.BaseApp){wire}, opts...)...)
+	bas := newBaseAppSuiteOnDB(s.T(), s.db, s.paramDB, append([]func(*baseapp.BaseApp){wire}, opts...)...)
 	baseapptestutil.RegisterCounterServer(bas.baseApp.MsgServiceRouter(), NoopCounterServerImpl{})
 	s.app = bas.baseApp
 
@@ -120,7 +128,6 @@ func (s *CheckStateSnapshotSuite) newApp(unclosableBranches bool, opts ...func(*
 	s.Require().NoError(err)
 }
 
-// restoreSnapshot state-syncs a new app from a source chain and returns the restored height.
 func (s *CheckStateSnapshotSuite) restoreSnapshot(opts ...func(*baseapp.BaseApp)) int64 {
 	source := NewBaseAppSuiteWithSnapshots(s.T(), SnapshotsConfig{
 		blocks:             2,
@@ -325,6 +332,7 @@ type pausingKVStore struct {
 	paused    bool
 	written   chan struct{}
 	markWrite func()
+	timedOut  atomic.Bool
 }
 
 func (p *pausingKVStore) arm(key []byte) {
@@ -356,6 +364,7 @@ func (p *pausingKVStore) Get(key []byte) []byte {
 	select {
 	case <-written:
 	case <-time.After(10 * time.Second):
+		p.timedOut.Store(true)
 	}
 	return value
 }
@@ -412,6 +421,16 @@ func (s *CheckStateSnapshotSuite) TestInterBlockCacheKeepsFinalizedWrites() {
 			name:  "after a state sync restore",
 			start: func(withCache func(*baseapp.BaseApp)) int64 { return s.restoreSnapshot(withCache) },
 		},
+		{
+			name: "after a restart",
+			start: func(withCache func(*baseapp.BaseApp)) int64 {
+				s.setup(false)
+				s.closeApp()
+				// Check state is the one Init built, on the stored version.
+				s.openApp(false, withCache)
+				return 1
+			},
+		},
 	}
 
 	for _, tc := range testCases {
@@ -448,6 +467,7 @@ func (s *CheckStateSnapshotSuite) TestInterBlockCacheKeepsFinalizedWrites() {
 			stopReader()
 			s.commitBlock(lastHeight + 1)
 
+			s.Require().False(paused.timedOut.Load(), "a paused read was never released")
 			s.Require().Empty(s.violations)
 		})
 	}
@@ -550,6 +570,15 @@ func (s *CheckStateSnapshotSuite) TestPrepareCheckStaterKeepsItsBranchOpen() {
 			s.Require().Equal(tc.expClosed, s.cms.ClosedCounts())
 		})
 	}
+}
+
+func (s *CheckStateSnapshotSuite) TestPrepareCheckStaterIsSkippedAfterClose() {
+	s.prepareCheckState = func(sdk.Context) { s.violate("hook ran with no check state") }
+	s.closeApp()
+
+	s.app.PrepareCheckState()
+
+	s.Require().Empty(s.violations)
 }
 
 func (s *CheckStateSnapshotSuite) TestCloseDuringInitChain() {

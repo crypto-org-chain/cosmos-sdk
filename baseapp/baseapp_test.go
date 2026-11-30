@@ -67,11 +67,17 @@ type (
 func NewBaseAppSuite(t *testing.T, opts ...func(*baseapp.BaseApp)) *BaseAppSuite {
 	t.Helper()
 
+	return newBaseAppSuiteOnDB(t, dbm.NewMemDB(), dbm.NewMemDB(), opts...)
+}
+
+// A second call on the same databases is a node restart: the app loads the first one's last commit.
+func newBaseAppSuiteOnDB(t *testing.T, db, paramDB *dbm.MemDB, opts ...func(*baseapp.BaseApp)) *BaseAppSuite {
+	t.Helper()
+
 	cdc := codectestutil.CodecOptions{}.NewCodec()
 	baseapptestutil.RegisterInterfaces(cdc.InterfaceRegistry())
 
 	txConfig := authtx.NewTxConfig(cdc, authtx.DefaultSignModes)
-	db := dbm.NewMemDB()
 	logger := log.NewLogger(os.Stdout, log.ColorOption(false))
 
 	app := baseapp.NewBaseApp(t.Name(), logger, db, txConfig.TxDecoder(), opts...)
@@ -80,7 +86,7 @@ func NewBaseAppSuite(t *testing.T, opts ...func(*baseapp.BaseApp)) *BaseAppSuite
 	app.SetInterfaceRegistry(cdc.InterfaceRegistry())
 	app.MsgServiceRouter().SetInterfaceRegistry(cdc.InterfaceRegistry())
 	app.MountStores(capKey1, capKey2)
-	app.SetParamStore(paramStore{db: dbm.NewMemDB()})
+	app.SetParamStore(paramStore{db: paramDB})
 	app.SetTxDecoder(txConfig.TxDecoder())
 	app.SetTxEncoder(txConfig.TxEncoder())
 
