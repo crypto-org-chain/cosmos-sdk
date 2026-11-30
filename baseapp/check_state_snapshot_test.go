@@ -39,7 +39,7 @@ type CheckStateSnapshotSuite struct {
 	app     *baseapp.BaseApp
 	cms     *baseapptestutil.ClosableCommitMultiStore
 	txBytes []byte
-	// db and paramDB outlive the app, so openApp can restart it on them.
+
 	db, paramDB *dbm.MemDB
 
 	// antePanic, when set, is what the ante handler panics with.
@@ -91,7 +91,7 @@ func (s *CheckStateSnapshotSuite) newApp(unclosableBranches bool, opts ...func(*
 	s.openApp(unclosableBranches, opts...)
 }
 
-// openApp called again is a node restart: the new app loads the last commit and gets no InitChain.
+// A second openApp on the same databases is a node restart: the new app loads the last commit and gets no InitChain.
 func (s *CheckStateSnapshotSuite) openApp(unclosableBranches bool, opts ...func(*baseapp.BaseApp)) {
 	wire := func(app *baseapp.BaseApp) {
 		app.SetPrepareCheckStater(func(ctx sdk.Context) {
@@ -332,7 +332,8 @@ type pausingKVStore struct {
 	paused    bool
 	written   chan struct{}
 	markWrite func()
-	timedOut  atomic.Bool
+
+	timedOut atomic.Bool
 }
 
 func (p *pausingKVStore) arm(key []byte) {

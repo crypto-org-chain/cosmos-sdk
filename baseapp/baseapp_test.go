@@ -70,7 +70,6 @@ func NewBaseAppSuite(t *testing.T, opts ...func(*baseapp.BaseApp)) *BaseAppSuite
 	return newBaseAppSuiteOnDB(t, dbm.NewMemDB(), dbm.NewMemDB(), opts...)
 }
 
-// A second call on the same databases is a node restart: the app loads the first one's last commit.
 func newBaseAppSuiteOnDB(t *testing.T, db, paramDB *dbm.MemDB, opts ...func(*baseapp.BaseApp)) *BaseAppSuite {
 	t.Helper()
 

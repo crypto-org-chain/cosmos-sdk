@@ -45,13 +45,14 @@ const (
 //     error: a new chain's first block is not isolated from check state.
 //   - Reads are isolated from the block in progress only if the store answers
 //     CacheMultiStoreWithVersion(latest) with a snapshot.
-//   - A pin keeps the branch open, not unpruned: IAVL counts no reader for it. A point read
-//     of a pruned node panics, and RunTx turns that into an error once its context is built;
-//     an iterator can end early with no error. A run that spans 3 commits can hit either with
-//     pruning "everything" or a pruning-keep-recent of 2.
+//   - A pin keeps the branch open, not unpruned: IAVL counts no reader for it. A run that spans
+//     more than pruning-keep-recent commits (one more with async pruning, the default) can read
+//     a pruned version: a point read panics, and RunTx turns that into an error once its context
+//     is built; an iterator can end early with no error.
 //   - IAVL fast nodes are not versioned: while the next version commits, a read can
 //     return its values (https://github.com/cosmos/iavl/issues/1171).
-//   - Only IAVL stores are versioned: any other store, such as a memory store, stays live.
+//   - Only IAVL stores are versioned: a memory store, or any other that does not reset on
+//     commit, stays live.
 func branchCommitted(cms storetypes.CommitMultiStore, logger log.Logger) (storetypes.CacheMultiStore, func(), error) {
 	version := cms.LatestVersion()
 	if version == 0 {

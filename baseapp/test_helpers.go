@@ -110,7 +110,8 @@ func (app *BaseApp) GetContextForFinalizeBlock(txBytes []byte) sdk.Context {
 	return app.getContextForTx(app.stateManager.GetState(execModeFinalize), execModeFinalize, txBytes, -1)
 }
 
-// GetContextForCheckTx returns a context that reads the last committed version and is not pinned: do not use it across a Commit.
+// GetContextForCheckTx returns the context a CheckTx of txBytes runs in.
+// A check context reads the last committed version and is not pinned: do not use it across a Commit.
 func (app *BaseApp) GetContextForCheckTx(txBytes []byte) sdk.Context {
 	return app.getContextForTx(app.mustCheckState(), execModeCheck, txBytes, -1)
 }
