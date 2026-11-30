@@ -12,12 +12,17 @@ import (
 
 	abci "github.com/cometbft/cometbft/abci/types"
 	cmtproto "github.com/cometbft/cometbft/proto/tendermint/types"
+	dbm "github.com/cosmos/cosmos-db"
 	"github.com/stretchr/testify/suite"
 
 	"github.com/cosmos/cosmos-sdk/baseapp"
 	baseapptestutil "github.com/cosmos/cosmos-sdk/baseapp/testutil"
 	"github.com/cosmos/cosmos-sdk/store/v2/cache"
+	pruningtypes "github.com/cosmos/cosmos-sdk/store/v2/pruning/types"
+	"github.com/cosmos/cosmos-sdk/store/v2/snapshots"
+	snapshottypes "github.com/cosmos/cosmos-sdk/store/v2/snapshots/types"
 	storetypes "github.com/cosmos/cosmos-sdk/store/v2/types"
+	"github.com/cosmos/cosmos-sdk/testutil"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 )
 
@@ -59,9 +64,20 @@ func (s *CheckStateSnapshotSuite) SetupTest() {
 	s.setup(false)
 }
 
-// setup leaves the app at block 1; unclosableBranches gives check state a branch
-// with nothing to close, which is all an unpinned reader can use across a Commit.
 func (s *CheckStateSnapshotSuite) setup(unclosableBranches bool, opts ...func(*baseapp.BaseApp)) {
+	s.newApp(unclosableBranches, opts...)
+	s.initChain()
+	s.commitBlock(1)
+}
+
+func (s *CheckStateSnapshotSuite) initChain() {
+	_, err := s.app.InitChain(&abci.RequestInitChain{ConsensusParams: &cmtproto.ConsensusParams{}})
+	s.Require().NoError(err)
+}
+
+// newApp leaves the app with no committed version; unclosableBranches gives check state a
+// branch with nothing to close, which is all an unpinned reader can use across a Commit.
+func (s *CheckStateSnapshotSuite) newApp(unclosableBranches bool, opts ...func(*baseapp.BaseApp)) {
 	s.commitStarted.Store(0)
 	s.reads.Store(0)
 	s.violations = nil
@@ -102,10 +118,53 @@ func (s *CheckStateSnapshotSuite) setup(unclosableBranches bool, opts ...func(*b
 	var err error
 	s.txBytes, err = bas.txConfig.TxEncoder()(newTxCounter(s.T(), bas.txConfig, 0, 0))
 	s.Require().NoError(err)
+}
 
-	_, err = s.app.InitChain(&abci.RequestInitChain{ConsensusParams: &cmtproto.ConsensusParams{}})
+// restoreSnapshot state-syncs a new app from a source chain and returns the restored height.
+func (s *CheckStateSnapshotSuite) restoreSnapshot(opts ...func(*baseapp.BaseApp)) int64 {
+	source := NewBaseAppSuiteWithSnapshots(s.T(), SnapshotsConfig{
+		blocks:             2,
+		snapshotInterval:   2,
+		snapshotKeepRecent: 1,
+		pruningOpts:        pruningtypes.NewPruningOptions(pruningtypes.PruningNothing),
+	}, func(app *baseapp.BaseApp) {
+		app.SetBeginBlocker(func(ctx sdk.Context) (sdk.BeginBlock, error) {
+			s.checkPreviousBlock(ctx)
+			return sdk.BeginBlock{}, nil
+		})
+	}).baseApp
+
+	snapshotStore, err := snapshots.NewStore(dbm.NewMemDB(), testutil.GetTempDir(s.T()))
 	s.Require().NoError(err)
-	s.commitBlock(1)
+	// No InitChain: a state-syncing node gets none, so check state is still the one Init built.
+	s.newApp(false, append(opts, baseapp.SetSnapshot(snapshotStore, snapshottypes.SnapshotOptions{}))...)
+
+	list, err := source.ListSnapshots(&abci.RequestListSnapshots{})
+	s.Require().NoError(err)
+	s.Require().NotEmpty(list.Snapshots)
+	snapshot := list.Snapshots[0]
+
+	offer, err := s.app.OfferSnapshot(&abci.RequestOfferSnapshot{Snapshot: snapshot})
+	s.Require().NoError(err)
+	s.Require().Equal(abci.ResponseOfferSnapshot_ACCEPT, offer.Result)
+
+	for index := range snapshot.Chunks {
+		chunk, err := source.LoadSnapshotChunk(&abci.RequestLoadSnapshotChunk{
+			Height: snapshot.Height,
+			Format: snapshot.Format,
+			Chunk:  index,
+		})
+		s.Require().NoError(err)
+
+		applied, err := s.app.ApplySnapshotChunk(&abci.RequestApplySnapshotChunk{Index: index, Chunk: chunk.Chunk})
+		s.Require().NoError(err)
+		s.Require().Equal(abci.ResponseApplySnapshotChunk_ACCEPT, applied.Result)
+	}
+	s.Require().Equal(source.LastCommitID(), s.app.LastCommitID())
+
+	height := int64(snapshot.Height)
+	s.commitStarted.Store(height)
+	return height
 }
 
 func writeBlockHeight(ctx sdk.Context) {
@@ -331,14 +390,14 @@ func (p *pausingKVStore) Set(key, value []byte) {
 	}
 }
 
-// pausingCacheManager puts a pausingKVStore under capKey2's inter-block cache.
 type pausingCacheManager struct {
 	*cache.CommitKVStoreCacheManager
 	store *pausingKVStore
 }
 
 func (m *pausingCacheManager) GetStoreCache(key storetypes.StoreKey, store storetypes.CommitKVStore) storetypes.CommitKVStore {
-	if key == capKey2 {
+	// Only on the first load: the manager keeps a store's first cache, and the store under it, across a reload.
+	if key == capKey2 && m.store.CommitKVStore == nil {
 		m.store.CommitKVStore = store
 		store = m.store
 	}
@@ -354,42 +413,64 @@ func (m *pausingCacheManager) Unwrap(key storetypes.StoreKey) storetypes.CommitK
 	return store
 }
 
-// TestInterBlockCacheKeepsFinalizedWrites races a check-state read of a key the next
-// block writes against that block: on a miss the cache reads the old value, FinalizeBlock
-// writes the new one through, then the reader fills the cache with the old one.
 func (s *CheckStateSnapshotSuite) TestInterBlockCacheKeepsFinalizedWrites() {
-	const lastHeight = 10
+	const blocks = 9
 
-	paused := &pausingKVStore{}
-	s.setup(false, baseapp.SetInterBlockCache(&pausingCacheManager{
-		CommitKVStoreCacheManager: cache.NewCommitKVStoreCacheManager(cache.DefaultCommitKVStoreCacheSize),
-		store:                     paused,
-	}))
-	s.Require().NotNil(paused.CommitKVStore, "pausing store is not under capKey2's cache")
-	// Set only after arming, so the reader's first read of the pending block's key is the miss.
-	var pending atomic.Int64
-	s.checkRead = func(ctx sdk.Context) {
-		ctx.KVStore(capKey2).Get(blockKey(pending.Load()))
-		s.reads.Add(1)
+	testCases := []struct {
+		name string
+		// start builds the app with the cache and returns its last committed height.
+		start func(withCache func(*baseapp.BaseApp)) int64
+	}{
+		{
+			name: "after a commit",
+			start: func(withCache func(*baseapp.BaseApp)) int64 {
+				s.setup(false, withCache)
+				return 1
+			},
+		},
+		{
+			name:  "after a state sync restore",
+			start: func(withCache func(*baseapp.BaseApp)) int64 { return s.restoreSnapshot(withCache) },
+		},
 	}
 
-	stopReader := s.startReader(func() { s.Empty(s.checkTx(abci.CheckTxType_New)()) })
-	defer stopReader()
+	for _, tc := range testCases {
+		s.Run(tc.name, func() {
+			paused := &pausingKVStore{}
+			committed := tc.start(baseapp.SetInterBlockCache(&pausingCacheManager{
+				CommitKVStoreCacheManager: cache.NewCommitKVStoreCacheManager(cache.DefaultCommitKVStoreCacheSize),
+				store:                     paused,
+			}))
+			s.Require().NotNil(paused.CommitKVStore, "pausing store is not under capKey2's cache")
+			// Set only after arming, so the reader's first read of the pending block's key is the miss.
+			var pending atomic.Int64
+			s.checkRead = func(ctx sdk.Context) {
+				ctx.KVStore(capKey2).Get(blockKey(pending.Load()))
+				s.reads.Add(1)
+			}
 
-	for height := int64(2); height <= lastHeight; height++ {
-		paused.arm(blockKey(height))
-		pending.Store(height)
-		// Two reads, as one may have started before pending moved. A reader that goes
-		// through the cache is held in the window; one that bypasses it, as check state
-		// on a committed version does, finishes both reads.
-		s.waitForReads(2, paused.isPaused)
-		s.commitBlock(height)
+			// On a miss the cache reads the old value, FinalizeBlock writes the new one
+			// through, then the reader fills the cache with the old one.
+			stopReader := s.startReader(func() { s.Empty(s.checkTx(abci.CheckTxType_New)()) })
+			defer stopReader()
+
+			lastHeight := committed + blocks
+			for height := committed + 1; height <= lastHeight; height++ {
+				paused.arm(blockKey(height))
+				pending.Store(height)
+				// Two reads, as one may have started before pending moved. A reader that goes
+				// through the cache is held in the window; one that bypasses it, as check state
+				// on a committed version does, finishes both reads.
+				s.waitForReads(2, paused.isPaused)
+				s.commitBlock(height)
+			}
+			// Block lastHeight+1 checks the last write.
+			stopReader()
+			s.commitBlock(lastHeight + 1)
+
+			s.Require().Empty(s.violations)
+		})
 	}
-	// Block lastHeight+1 checks the last write.
-	stopReader()
-	s.commitBlock(lastHeight + 1)
-
-	s.Require().Empty(s.violations)
 }
 
 func (s *CheckStateSnapshotSuite) TestCheckStateBranchIsReleased() {
@@ -503,23 +584,30 @@ func (s *CheckStateSnapshotSuite) TestCloseDuringInitChain() {
 }
 
 func (s *CheckStateSnapshotSuite) TestLiveFallbackIsCounted() {
+	errPruned := errors.New("version pruned")
+
 	testCases := []struct {
 		name      string
 		branchErr error
-		expCount  int64
+		// commits is how many blocks follow InitChain, which sets check state with no version to branch.
+		commits  int64
+		expCount int64
 	}{
-		{name: "committed version branches"},
-		{name: "branch error on every commit", branchErr: errors.New("version pruned"), expCount: 2},
+		{name: "no committed version", branchErr: errPruned},
+		{name: "committed version branches", commits: 2},
+		{name: "branch error on every commit", branchErr: errPruned, commits: 2, expCount: 2},
 	}
 
 	for _, tc := range testCases {
 		s.Run(tc.name, func() {
-			s.SetupTest()
+			s.newApp(false)
 			count := baseapp.CountCheckStateLiveFallbacks(s.T())
 			s.cms.BranchErr = tc.branchErr
 
-			s.commitBlock(2)
-			s.commitBlock(3)
+			s.initChain()
+			for height := int64(1); height <= tc.commits; height++ {
+				s.commitBlock(height)
+			}
 
 			s.Require().Equal(tc.expCount, count())
 		})
@@ -578,7 +666,6 @@ func (s *CheckStateSnapshotSuite) TestTxAfterClose() {
 	}
 }
 
-// startReader calls read in a loop until the returned stop, which is safe to call twice.
 func (s *CheckStateSnapshotSuite) startReader(read func()) (stop func()) {
 	done := make(chan struct{})
 	var wg sync.WaitGroup
@@ -592,13 +679,14 @@ func (s *CheckStateSnapshotSuite) startReader(read func()) (stop func()) {
 			}
 		}
 	})
+	// Once: callers stop the reader explicitly and again in a defer.
 	return sync.OnceFunc(func() {
 		close(done)
 		wg.Wait()
 	})
 }
 
-// waitForReads waits for n more reads, or until held, if set, reports the reader parked.
+// held, if set, ends the wait early once it reports the reader parked.
 func (s *CheckStateSnapshotSuite) waitForReads(n int64, held func() bool) {
 	target := s.reads.Load() + n
 	s.Require().Eventually(func() bool {

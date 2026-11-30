@@ -616,7 +616,8 @@ func (app *BaseApp) getBlockGasMeter(ctx sdk.Context) storetypes.GasMeter {
 	return storetypes.NewInfiniteGasMeter()
 }
 
-// A check state that fell back to the live stores is counted: it is not isolated until the next Commit.
+// Counts a check state that could not branch the committed version: it reads the live stores until
+// the next Commit. Before the first Commit there is no version to branch, and that is not counted.
 func (app *BaseApp) setCheckState(header cmtproto.Header) {
 	app.stateManager.SetState(execModeCheck, app.cms, header, app.logger, app.streamingManager)
 

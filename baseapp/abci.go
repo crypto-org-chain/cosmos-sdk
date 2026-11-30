@@ -346,9 +346,14 @@ func (app *BaseApp) ApplySnapshotChunk(req *abci.RequestApplySnapshotChunk) (*ab
 		return &abci.ResponseApplySnapshotChunk{Result: abci.ResponseApplySnapshotChunk_ABORT}, nil
 	}
 
-	_, err := app.snapshotManager.RestoreChunk(req.Chunk)
+	restored, err := app.snapshotManager.RestoreChunk(req.Chunk)
 	switch {
 	case err == nil:
+		if restored {
+			// No Commit precedes the next block: without this, check state stays the one Init
+			// built on the empty store, which reads the live stores.
+			app.setCheckState(cmtproto.Header{ChainID: app.chainID})
+		}
 		return &abci.ResponseApplySnapshotChunk{Result: abci.ResponseApplySnapshotChunk_ACCEPT}, nil
 
 	case errors.Is(err, snapshottypes.ErrChunkHashMismatch):
@@ -1111,10 +1116,8 @@ func (app *BaseApp) Commit() (*abci.ResponseCommit, error) {
 		}
 	}
 
-	// Reset the CheckTx state to the latest committed.
-	//
-	// NOTE: This is safe because CometBFT holds a lock on the mempool for
-	// Commit. Use the header from this latest block.
+	// Reset the CheckTx state to the latest committed, with the header from this block.
+	// A reader that pinned the old state keeps it until it unpins.
 	app.setCheckState(header)
 
 	app.stateManager.ClearState(execModeFinalize)

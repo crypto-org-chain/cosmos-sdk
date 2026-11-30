@@ -37,11 +37,12 @@ const (
 )
 
 // branchCommitted branches the last committed version of cms; release is nil
-// when the branch holds nothing to free. While the store has no committed version,
-// or when it cannot branch that version, it branches the live stores instead;
-// the error says why, and the returned store is usable either way.
+// when the branch holds nothing to free. When it cannot branch that version it
+// branches the live stores instead and returns why; the store is usable either way.
 //
-// Limits set by the store, not here:
+// Limits:
+//   - Until the first Commit there is no version to branch, so the live stores are branched
+//     with a nil error: a new chain's first block is not isolated from check state.
 //   - Reads are isolated from the block in progress only if the store answers
 //     CacheMultiStoreWithVersion(latest) with a snapshot.
 //   - A pin keeps the branch open, not unpruned: IAVL counts no reader for it. A reader
