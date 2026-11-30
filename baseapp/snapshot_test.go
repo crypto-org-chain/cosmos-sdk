@@ -8,6 +8,7 @@ import (
 	abci "github.com/cometbft/cometbft/abci/types"
 	"github.com/stretchr/testify/require"
 
+	"github.com/cosmos/cosmos-sdk/baseapp"
 	pruningtypes "github.com/cosmos/cosmos-sdk/store/v2/pruning/types"
 	snapshottypes "github.com/cosmos/cosmos-sdk/store/v2/snapshots/types"
 )
@@ -293,19 +294,10 @@ func TestABCI_ApplySnapshotChunk(t *testing.T) {
 	}
 	targetSuite := NewBaseAppSuiteWithSnapshots(t, targetCfg)
 
-	// fetch latest snapshot to restore
-	respList, err := srcSuite.baseApp.ListSnapshots(&abci.RequestListSnapshots{})
-	require.NoError(t, err)
-	require.NotEmpty(t, respList.Snapshots)
-	snapshot := respList.Snapshots[0]
+	snapshot := offerLatestSnapshot(t, srcSuite.baseApp, targetSuite.baseApp)
 
 	// make sure the snapshot has at least 3 chunks
 	require.GreaterOrEqual(t, snapshot.Chunks, uint32(3), "Not enough snapshot chunks")
-
-	// begin a snapshot restoration in the target
-	respOffer, err := targetSuite.baseApp.OfferSnapshot(&abci.RequestOfferSnapshot{Snapshot: snapshot})
-	require.NoError(t, err)
-	require.Equal(t, &abci.ResponseOfferSnapshot{Result: abci.ResponseOfferSnapshot_ACCEPT}, respOffer)
 
 	// We should be able to pass an invalid chunk and get a verify failure, before
 	// reapplying it.
@@ -321,9 +313,30 @@ func TestABCI_ApplySnapshotChunk(t *testing.T) {
 		RejectSenders: []string{"sender"},
 	}, respApply)
 
-	// fetch each chunk from the source and apply it to the target
+	applySnapshotChunks(t, srcSuite.baseApp, targetSuite.baseApp, snapshot)
+}
+
+// offerLatestSnapshot begins restoring the source's latest snapshot in the target.
+func offerLatestSnapshot(t *testing.T, source, target *baseapp.BaseApp) *abci.Snapshot {
+	t.Helper()
+
+	respList, err := source.ListSnapshots(&abci.RequestListSnapshots{})
+	require.NoError(t, err)
+	require.NotEmpty(t, respList.Snapshots)
+	snapshot := respList.Snapshots[0]
+
+	respOffer, err := target.OfferSnapshot(&abci.RequestOfferSnapshot{Snapshot: snapshot})
+	require.NoError(t, err)
+	require.Equal(t, &abci.ResponseOfferSnapshot{Result: abci.ResponseOfferSnapshot_ACCEPT}, respOffer)
+	return snapshot
+}
+
+// applySnapshotChunks finishes the restore: the target ends on the source's commit.
+func applySnapshotChunks(t *testing.T, source, target *baseapp.BaseApp, snapshot *abci.Snapshot) {
+	t.Helper()
+
 	for index := uint32(0); index < snapshot.Chunks; index++ {
-		respChunk, err := srcSuite.baseApp.LoadSnapshotChunk(&abci.RequestLoadSnapshotChunk{
+		respChunk, err := source.LoadSnapshotChunk(&abci.RequestLoadSnapshotChunk{
 			Height: snapshot.Height,
 			Format: snapshot.Format,
 			Chunk:  index,
@@ -331,7 +344,7 @@ func TestABCI_ApplySnapshotChunk(t *testing.T) {
 		require.NoError(t, err)
 		require.NotNil(t, respChunk.Chunk)
 
-		respApply, err := targetSuite.baseApp.ApplySnapshotChunk(&abci.RequestApplySnapshotChunk{
+		respApply, err := target.ApplySnapshotChunk(&abci.RequestApplySnapshotChunk{
 			Index: index,
 			Chunk: respChunk.Chunk,
 		})
@@ -341,6 +354,5 @@ func TestABCI_ApplySnapshotChunk(t *testing.T) {
 		}, respApply)
 	}
 
-	// the target should now have the same hash as the source
-	require.Equal(t, srcSuite.baseApp.LastCommitID(), targetSuite.baseApp.LastCommitID())
+	require.Equal(t, source.LastCommitID(), target.LastCommitID())
 }

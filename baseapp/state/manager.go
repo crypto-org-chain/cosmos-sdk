@@ -22,7 +22,7 @@ var tracer = otel.Tracer("cosmos-sdk/baseapp")
 type Manager struct {
 	// volatile states:
 	//
-	// - checkState is set on InitChain, reset on Commit and cleared on Close.
+	// - checkState is rebuilt whenever the committed version changes and cleared on Close.
 	// It branches the last committed version.
 	// - finalizeBlockState is set on InitChain and FinalizeBlock and set to nil
 	// on Commit.

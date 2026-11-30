@@ -139,28 +139,8 @@ func (s *CheckStateSnapshotSuite) restoreSnapshot(opts ...func(*baseapp.BaseApp)
 	// No InitChain: a state-syncing node gets none, so check state is still the one Init built.
 	s.newApp(false, append(opts, baseapp.SetSnapshot(snapshotStore, snapshottypes.SnapshotOptions{}))...)
 
-	list, err := source.ListSnapshots(&abci.RequestListSnapshots{})
-	s.Require().NoError(err)
-	s.Require().NotEmpty(list.Snapshots)
-	snapshot := list.Snapshots[0]
-
-	offer, err := s.app.OfferSnapshot(&abci.RequestOfferSnapshot{Snapshot: snapshot})
-	s.Require().NoError(err)
-	s.Require().Equal(abci.ResponseOfferSnapshot_ACCEPT, offer.Result)
-
-	for index := range snapshot.Chunks {
-		chunk, err := source.LoadSnapshotChunk(&abci.RequestLoadSnapshotChunk{
-			Height: snapshot.Height,
-			Format: snapshot.Format,
-			Chunk:  index,
-		})
-		s.Require().NoError(err)
-
-		applied, err := s.app.ApplySnapshotChunk(&abci.RequestApplySnapshotChunk{Index: index, Chunk: chunk.Chunk})
-		s.Require().NoError(err)
-		s.Require().Equal(abci.ResponseApplySnapshotChunk_ACCEPT, applied.Result)
-	}
-	s.Require().Equal(source.LastCommitID(), s.app.LastCommitID())
+	snapshot := offerLatestSnapshot(s.T(), source, s.app)
+	applySnapshotChunks(s.T(), source, s.app, snapshot)
 
 	height := int64(snapshot.Height)
 	s.commitStarted.Store(height)

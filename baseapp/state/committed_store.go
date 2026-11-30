@@ -41,8 +41,8 @@ const (
 // branches the live stores instead and returns why; the store is usable either way.
 //
 // Limits:
-//   - Until the first Commit there is no version to branch, so the live stores are branched
-//     with a nil error: a new chain's first block is not isolated from check state.
+//   - While the store has no committed version, the live stores are branched with a nil
+//     error: a new chain's first block is not isolated from check state.
 //   - Reads are isolated from the block in progress only if the store answers
 //     CacheMultiStoreWithVersion(latest) with a snapshot.
 //   - A pin keeps the branch open, not unpruned: IAVL counts no reader for it. A reader
