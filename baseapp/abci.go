@@ -350,8 +350,7 @@ func (app *BaseApp) ApplySnapshotChunk(req *abci.RequestApplySnapshotChunk) (*ab
 	switch {
 	case err == nil:
 		if restored {
-			// No Commit precedes the next block: without this, check state stays the one Init
-			// built on the empty store, which reads the live stores.
+			// No Commit follows a restore, and Init's check state has no version to branch.
 			app.setCheckState(cmtproto.Header{ChainID: app.chainID})
 		}
 		return &abci.ResponseApplySnapshotChunk{Result: abci.ResponseApplySnapshotChunk_ACCEPT}, nil
@@ -1116,8 +1115,7 @@ func (app *BaseApp) Commit() (*abci.ResponseCommit, error) {
 		}
 	}
 
-	// Reset the CheckTx state to the latest committed, with the header from this block.
-	// A reader that pinned the old state keeps it until it unpins.
+	// A reader that pinned the old check state keeps it until it unpins.
 	app.setCheckState(header)
 
 	app.stateManager.ClearState(execModeFinalize)

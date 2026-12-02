@@ -13,19 +13,13 @@ import (
 	storetypes "github.com/cosmos/cosmos-sdk/store/v2/types"
 )
 
-// committedStore is a branch of the last committed version: versioned stores
-// come from an immutable snapshot, and transient and object stores, which a
-// versioned multi-store hands out live, are replaced by empty private ones
-// because that is their committed content.
+// committedStore branches the last committed version. A versioned multi-store hands out transient and object
+// stores live, so they are replaced by empty private ones: empty is their committed content.
 type committedStore struct {
-	snapshot storetypes.CacheMultiStore
-
-	// Filled lazily, by readers that may run concurrently.
+	snapshot      storetypes.CacheMultiStore
 	privateStores sync.Map
 
-	// Set before the snapshot is closed. Best effort for a reader that did not
-	// pin the state: its next store lookup panics, but a store it already looked
-	// up, directly or through a branch, still reads the closed snapshot.
+	// Best effort: an unpinned reader's next lookup panics, but a store it already holds still reads the closed snapshot.
 	released atomic.Bool
 }
 
@@ -36,23 +30,15 @@ const (
 	writePanic    = "check state is never written to the stores it branches"
 )
 
-// branchCommitted branches the last committed version of cms; release is nil
-// when the branch holds nothing to free. When it cannot branch that version it
-// branches the live stores instead and returns why; the store is usable either way.
-//
-// Limits:
-//   - While the store has no committed version, the live stores are branched with a nil
-//     error: a new chain's first block is not isolated from check state.
-//   - Reads are isolated from the block in progress only if the store answers
-//     CacheMultiStoreWithVersion(latest) with a snapshot.
-//   - A pin keeps the branch open, not unpruned: IAVL counts no reader for it. A run that spans
-//     more than pruning-keep-recent commits (one more with async pruning, the default) can read
-//     a pruned version: a point read panics, and RunTx turns that into an error once its context
-//     is built; an iterator can end early with no error.
-//   - IAVL fast nodes are not versioned: while the next version commits, a read can
-//     return its values (https://github.com/cosmos/iavl/issues/1171).
-//   - Only IAVL stores are versioned: a memory store, or any other that does not reset on
-//     commit, stays live.
+// branchCommitted returns a nil release when there is nothing to free. On error it falls back to the live
+// stores, still usable. Limits:
+//   - With no committed version yet it branches the live stores, so a new chain's first block is not isolated.
+//   - Isolation needs CacheMultiStoreWithVersion(latest) to return a snapshot.
+//   - A pin does not stop IAVL pruning: a run spanning more than pruning-keep-recent commits (one more with
+//     async pruning) can hit a pruned version; a point read panics, which RunTx returns as an error, and an
+//     iterator can end early with no error.
+//   - IAVL fast nodes are not versioned and can return the committing version's values (cosmos/iavl#1171).
+//   - Stores that are neither IAVL nor reset on commit, such as memory stores, stay live.
 func branchCommitted(cms storetypes.CommitMultiStore, logger log.Logger) (storetypes.CacheMultiStore, func(), error) {
 	version := cms.LatestVersion()
 	if version == 0 {
@@ -144,8 +130,7 @@ func (s *committedStore) CacheMultiStoreWithVersion(version int64) (storetypes.C
 	return s.snapshot.CacheMultiStoreWithVersion(version)
 }
 
-// Write panics rather than drop writes silently: nothing writes check state
-// back, and the snapshot under it is immutable.
+// Panics rather than silently drop writes to an immutable snapshot.
 func (s *committedStore) Write() {
 	panic(writePanic)
 }

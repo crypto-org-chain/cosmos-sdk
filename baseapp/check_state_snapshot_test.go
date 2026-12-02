@@ -42,9 +42,7 @@ type CheckStateSnapshotSuite struct {
 
 	db, paramDB *dbm.MemDB
 
-	// antePanic, when set, is what the ante handler panics with.
-	antePanic any
-	// prepareCheckState, when set, runs as the app's PrepareCheckStater.
+	antePanic         any
 	prepareCheckState func(sdk.Context)
 	// checkRead, when set, replaces observe as what the ante handler reads.
 	checkRead func(sdk.Context)

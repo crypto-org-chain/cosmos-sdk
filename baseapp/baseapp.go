@@ -616,8 +616,6 @@ func (app *BaseApp) getBlockGasMeter(ctx sdk.Context) storetypes.GasMeter {
 	return storetypes.NewInfiniteGasMeter()
 }
 
-// Counts a check state that could not branch the committed version: it reads the live stores until
-// the next Commit. A store with no committed version has nothing to branch, and that is not counted.
 func (app *BaseApp) setCheckState(header cmtproto.Header) {
 	app.stateManager.SetState(execModeCheck, app.cms, header, app.logger, app.streamingManager)
 
@@ -629,8 +627,7 @@ func (app *BaseApp) setCheckState(header cmtproto.Header) {
 	}
 }
 
-// The hook runs with check state pinned, so a concurrent Close cannot release the store under it.
-// It is skipped once Close has dropped check state.
+// Pinned so a concurrent Close cannot release the store under the hook.
 func (app *BaseApp) prepareCheckState() {
 	hook := app.abciHandlers.PrepareCheckStater
 	if hook == nil {
@@ -813,13 +810,11 @@ func (app *BaseApp) endBlock() (sdk.EndBlock, error) {
 // both txbytes and the decoded tx are passed to runTx to avoid the state machine encoding the tx and decoding the transaction twice
 // passing the decoded tx to runTX is optional, it will be decoded if the tx is nil
 func (app *BaseApp) RunTx(mode sdk.ExecMode, txBytes []byte, tx sdk.Tx, txIndex int, txMultiStore storetypes.MultiStore, incarnationCache map[string]any) (gInfo sdk.GasInfo, result *sdk.Result, anteEvents []abci.Event, err error) {
-	// Pinned for the whole run: Commit may replace check state while a lock-free
-	// CheckTx or Simulate is still reading it.
+	// Pinned for the whole run: Commit may replace check state under a lock-free CheckTx or Simulate.
 	modeState, unpin := app.stateManager.PinState(mode)
 	defer unpin()
 
-	// Close clears check state: a tx that arrives after it is refused, not a panic.
-	// A block mode without its state is a bug and still panics.
+	// Only check modes lose their state, on Close; a block mode without state is a bug and panics below.
 	if modeState == nil && (mode == execModeCheck || mode == execModeReCheck || mode == execModeSimulate) {
 		return gInfo, nil, nil, errorsmod.Wrapf(sdkerrors.ErrLogic, "%s for mode %v", appClosedMsg, mode)
 	}
@@ -1215,7 +1210,7 @@ func (app *BaseApp) StreamingManager() storetypes.StreamingManager {
 func (app *BaseApp) Close() error {
 	var errs []error
 
-	// Check state may hold a store branch: it is released once the last in-flight reader is done.
+	// Its store branch is released once the last in-flight reader unpins.
 	app.stateManager.ClearState(execModeCheck)
 
 	// Close app.db (opened by cosmos-sdk/server/start.go call to openDB)

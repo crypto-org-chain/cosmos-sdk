@@ -61,9 +61,8 @@ func (mgr *Manager) GetState(mode sdk.ExecMode) *State {
 	return mgr.stateFor(mode)
 }
 
-// PinState returns the state for mode and a func the caller must call exactly
-// once when it is done reading; the state's store stays open until then, even
-// if the state is replaced in between.
+// PinState keeps the state's store open, even if the state is replaced, until the returned func is called
+// exactly once.
 func (mgr *Manager) PinState(mode sdk.ExecMode) (*State, func()) {
 	mgr.stateMut.RLock()
 	defer mgr.stateMut.RUnlock()
@@ -72,8 +71,7 @@ func (mgr *Manager) PinState(mode sdk.ExecMode) (*State, func()) {
 	if st == nil || st.release == nil {
 		return st, func() {}
 	}
-	// A state is detached under the write lock before the Manager drops its pin,
-	// so a state still reachable here has a pin count of at least 1.
+	// Still reachable under the read lock, so the Manager's own pin is still held: pins >= 1.
 	st.pins.Add(1)
 	return st, st.unpin
 }
@@ -98,8 +96,7 @@ func (mgr *Manager) stateFor(mode sdk.ExecMode) *State {
 // multi-store (i.e. a CacheMultiStore) and a new Context with the same
 // multi-store branch, and provided header.
 //
-// Check state branches the last committed version instead of the live stores:
-// it is read without a lock while FinalizeBlock writes the next block into them.
+// Check state branches the last committed version: it is read lock-free while FinalizeBlock writes the live stores.
 func (mgr *Manager) SetState(
 	mode sdk.ExecMode,
 	unbranchedStore storetypes.CommitMultiStore,
@@ -163,8 +160,7 @@ func (mgr *Manager) SetState(
 	}
 }
 
-// replaceCheckState drops the Manager's pin on the old check state after the
-// unlock: closing a store must not block readers.
+// The old state is unpinned after the unlock: closing its store must not block readers.
 func (mgr *Manager) replaceCheckState(st *State) {
 	mgr.stateMut.Lock()
 	retired := mgr.checkState

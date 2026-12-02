@@ -61,7 +61,6 @@ func (app *BaseApp) SimWriteState() {
 	app.stateManager.GetState(execModeFinalize).MultiStore.Write()
 }
 
-// mustCheckState panics after Close, which drops check state.
 func (app *BaseApp) mustCheckState() *state.State {
 	checkState := app.stateManager.GetState(execModeCheck)
 	if checkState == nil {

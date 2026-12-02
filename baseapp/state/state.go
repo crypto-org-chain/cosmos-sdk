@@ -18,8 +18,7 @@ type State struct {
 
 	span trace.Span
 
-	// release frees what MultiStore holds once pins, the Manager's reference
-	// plus in-flight readers, drops to zero. Nil when there is nothing to free.
+	// pins is the Manager's reference plus in-flight readers; release, if set, runs when it reaches zero.
 	release func()
 	pins    atomic.Int64
 
@@ -41,8 +40,7 @@ func (st *State) unpin() {
 	}
 }
 
-// BranchErr is why check state reads the live stores, with no isolation from the
-// block in progress; nil when it reads the last committed version or there is none yet.
+// BranchErr is why check state fell back to the live stores; nil if it branched the committed version or none exists yet.
 func (st *State) BranchErr() error {
 	return st.branchErr
 }
