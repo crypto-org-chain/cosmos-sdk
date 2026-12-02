@@ -35,8 +35,8 @@ const (
 //   - With no committed version yet it branches the live stores, so a new chain's first block is not isolated.
 //   - Isolation needs CacheMultiStoreWithVersion(latest) to return a snapshot.
 //   - A pin does not stop IAVL pruning: a run spanning more than pruning-keep-recent commits (one more with
-//     async pruning) can hit a pruned version; a point read panics, which RunTx returns as an error, and an
-//     iterator can end early with no error.
+//     async pruning, the default) can hit a pruned version; a point read panics, which RunTx returns as an
+//     error once its context is built, and an iterator can end early with no error.
 //   - IAVL fast nodes are not versioned and can return the committing version's values (cosmos/iavl#1171).
 //   - Stores that are neither IAVL nor reset on commit, such as memory stores, stay live.
 func branchCommitted(cms storetypes.CommitMultiStore, logger log.Logger) (storetypes.CacheMultiStore, func(), error) {
