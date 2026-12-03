@@ -112,6 +112,16 @@ func (k msgServer) FundCommunityPool(ctx context.Context, msg *types.MsgFundComm
 		return nil, err
 	}
 
+	bondDenom, err := k.stakingKeeper.BondDenom(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, coin := range msg.Amount {
+		if coin.Denom != bondDenom {
+			return nil, errors.Wrapf(sdkerrors.ErrInvalidCoins, "denom %s is not allowed, only %s", coin.Denom, bondDenom)
+		}
+	}
+
 	if err := k.Keeper.FundCommunityPool(ctx, msg.Amount, depositor); err != nil {
 		return nil, err
 	}

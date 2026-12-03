@@ -15,6 +15,7 @@ import (
 	storetypes "github.com/cosmos/cosmos-sdk/store/v2/types"
 	"github.com/cosmos/cosmos-sdk/testutil"
 	sdk "github.com/cosmos/cosmos-sdk/types"
+	sdkerrors "github.com/cosmos/cosmos-sdk/types/errors"
 	moduletestutil "github.com/cosmos/cosmos-sdk/types/module/testutil"
 	authtypes "github.com/cosmos/cosmos-sdk/x/auth/types"
 	"github.com/cosmos/cosmos-sdk/x/distribution"
@@ -148,4 +149,67 @@ func TestCommunityPoolSpendAuthority(t *testing.T) {
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "invalid authority")
 	})
+}
+
+func TestFundCommunityPoolBondDenomOnly(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	key := storetypes.NewKVStoreKey(types.StoreKey)
+	storeService := runtime.NewKVStoreService(key)
+	testCtx := testutil.DefaultContextWithDB(t, key, storetypes.NewTransientStoreKey("transient_test"))
+	encCfg := moduletestutil.MakeTestEncodingConfig(distribution.AppModuleBasic{})
+	ctx := testCtx.Ctx.WithBlockHeader(cmtproto.Header{Time: time.Now()})
+
+	bankKeeper := distrtestutil.NewMockBankKeeper(ctrl)
+	stakingKeeper := distrtestutil.NewMockStakingKeeper(ctrl)
+	accountKeeper := distrtestutil.NewMockAccountKeeper(ctrl)
+
+	accountKeeper.EXPECT().GetModuleAddress("distribution").Return(distrAcc.GetAddress())
+	accountKeeper.EXPECT().AddressCodec().Return(address.NewBech32Codec("cosmos")).AnyTimes()
+	stakingKeeper.EXPECT().BondDenom(gomock.Any()).Return("stake", nil).AnyTimes()
+
+	distrKeeper := keeper.NewKeeper(
+		encCfg.Codec,
+		storeService,
+		accountKeeper,
+		bankKeeper,
+		stakingKeeper,
+		"fee_collector",
+		authtypes.NewModuleAddress("gov").String(),
+	)
+	require.NoError(t, distrKeeper.FeePool.Set(ctx, types.InitialFeePool()))
+	msgServer := keeper.NewMsgServerImpl(distrKeeper)
+
+	depositor := sdk.AccAddress("depositor___________")
+
+	testCases := []struct {
+		name    string
+		amount  sdk.Coins
+		wantErr bool
+	}{
+		{"bond denom only", sdk.NewCoins(sdk.NewInt64Coin("stake", 100)), false},
+		{"other denom only", sdk.NewCoins(sdk.NewInt64Coin("ibc/junk", 100)), true},
+		{"bond denom plus other denom", sdk.NewCoins(sdk.NewInt64Coin("stake", 100), sdk.NewInt64Coin("ibc/junk", 1)), true},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			if !tc.wantErr {
+				bankKeeper.EXPECT().SendCoinsFromAccountToModule(gomock.Any(), depositor, "distribution", tc.amount).Return(nil)
+			}
+			before, err := distrKeeper.FeePool.Get(ctx)
+			require.NoError(t, err)
+
+			_, err = msgServer.FundCommunityPool(ctx, &types.MsgFundCommunityPool{Depositor: depositor.String(), Amount: tc.amount})
+
+			after, getErr := distrKeeper.FeePool.Get(ctx)
+			require.NoError(t, getErr)
+			if tc.wantErr {
+				require.ErrorIs(t, err, sdkerrors.ErrInvalidCoins)
+				require.Equal(t, before, after)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, before.CommunityPool.Add(sdk.NewDecCoinsFromCoins(tc.amount...)...), after.CommunityPool)
+		})
+	}
 }
