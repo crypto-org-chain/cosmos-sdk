@@ -350,7 +350,7 @@ func (app *BaseApp) ApplySnapshotChunk(req *abci.RequestApplySnapshotChunk) (*ab
 	switch {
 	case err == nil:
 		if restored {
-			// No Commit follows a restore, and Init's check state has no version to branch.
+			// Init's check state branches the stores the restore just replaced; rebuild it before the next Commit would.
 			app.setCheckState(cmtproto.Header{ChainID: app.chainID})
 		}
 		return &abci.ResponseApplySnapshotChunk{Result: abci.ResponseApplySnapshotChunk_ACCEPT}, nil
@@ -1115,7 +1115,6 @@ func (app *BaseApp) Commit() (*abci.ResponseCommit, error) {
 		}
 	}
 
-	// A reader that pinned the old check state keeps it until it unpins.
 	app.setCheckState(header)
 
 	app.stateManager.ClearState(execModeFinalize)

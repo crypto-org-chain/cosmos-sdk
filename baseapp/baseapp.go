@@ -1210,7 +1210,6 @@ func (app *BaseApp) StreamingManager() storetypes.StreamingManager {
 func (app *BaseApp) Close() error {
 	var errs []error
 
-	// Its store branch is released once the last in-flight reader unpins.
 	app.stateManager.ClearState(execModeCheck)
 
 	// Close app.db (opened by cosmos-sdk/server/start.go call to openDB)

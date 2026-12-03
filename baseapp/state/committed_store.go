@@ -19,7 +19,8 @@ type committedStore struct {
 	snapshot      storetypes.CacheMultiStore
 	privateStores sync.Map
 
-	// Best effort: an unpinned reader's next lookup panics, but a store it already holds still reads the closed snapshot.
+	// Set only for a branch that must be closed. Best effort: an unpinned reader's next lookup panics, but a
+	// store it already holds keeps reading the released branch, which the multi-store may have freed.
 	released atomic.Bool
 }
 
@@ -130,7 +131,6 @@ func (s *committedStore) CacheMultiStoreWithVersion(version int64) (storetypes.C
 	return s.snapshot.CacheMultiStoreWithVersion(version)
 }
 
-// Panics rather than silently drop writes to an immutable snapshot.
 func (s *committedStore) Write() {
 	panic(writePanic)
 }

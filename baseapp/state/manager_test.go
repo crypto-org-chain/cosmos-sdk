@@ -454,8 +454,7 @@ var (
 			},
 		},
 	}
-	// Check state branches the committed version; every other mode still
-	// branches the live stores, which is what check state did before.
+	// Check state branches the committed version; every other mode branches the live stores.
 	benchModes = []struct {
 		name string
 		mode sdk.ExecMode

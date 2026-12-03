@@ -163,7 +163,7 @@ func writeBlockHeight(ctx sdk.Context) {
 	}
 }
 
-// blockKey is a key only block height writes, so its first read is a cache miss.
+// blockKey is a key only the block at that height writes, so its first read is a cache miss.
 func blockKey(height int64) []byte {
 	return fmt.Appendf(nil, "block-%d", height)
 }
@@ -244,7 +244,6 @@ func (s *CheckStateSnapshotSuite) commitBlock(height int64) {
 	s.Require().NoError(err)
 }
 
-// checkTx returns the error text of the response, empty when the tx passed.
 func (s *CheckStateSnapshotSuite) checkTx(typ abci.CheckTxType) func() string {
 	return func() string {
 		res, err := s.app.CheckTx(&abci.RequestCheckTx{Tx: s.txBytes, Type: typ})

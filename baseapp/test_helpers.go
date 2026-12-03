@@ -69,8 +69,8 @@ func (app *BaseApp) mustCheckState() *state.State {
 	return checkState
 }
 
-// NewContextLegacy returns a new sdk.Context with the provided header.
-// A check context reads the last committed version and is not pinned: do not use it across a Commit.
+// NewContextLegacy returns a new sdk.Context with the provided header
+// A check context reads the last committed version (the live stores when none can be branched) and is not pinned: do not use it across a Commit.
 func (app *BaseApp) NewContextLegacy(isCheckTx bool, header cmtproto.Header) sdk.Context {
 	if isCheckTx {
 		return sdk.NewContext(app.mustCheckState().MultiStore, header, true, app.logger).
@@ -80,8 +80,8 @@ func (app *BaseApp) NewContextLegacy(isCheckTx bool, header cmtproto.Header) sdk
 	return sdk.NewContext(app.stateManager.GetState(execModeFinalize).MultiStore, header, false, app.logger)
 }
 
-// NewContext returns a new sdk.Context with an empty header.
-// A check context reads the last committed version and is not pinned: do not use it across a Commit.
+// NewContext returns a new sdk.Context with an empty header
+// A check context reads the last committed version (the live stores when none can be branched) and is not pinned: do not use it across a Commit.
 func (app *BaseApp) NewContext(isCheckTx bool) sdk.Context {
 	return app.NewContextLegacy(isCheckTx, cmtproto.Header{})
 }
@@ -110,7 +110,7 @@ func (app *BaseApp) GetContextForFinalizeBlock(txBytes []byte) sdk.Context {
 }
 
 // GetContextForCheckTx returns the context a CheckTx of txBytes runs in.
-// A check context reads the last committed version and is not pinned: do not use it across a Commit.
+// A check context reads the last committed version (the live stores when none can be branched) and is not pinned: do not use it across a Commit.
 func (app *BaseApp) GetContextForCheckTx(txBytes []byte) sdk.Context {
 	return app.getContextForTx(app.mustCheckState(), execModeCheck, txBytes, -1)
 }
