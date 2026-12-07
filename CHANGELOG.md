@@ -42,6 +42,8 @@ Ref: https://keepachangelog.com/en/1.0.0/
 
 ### State Machine Breaking
 
+* (x/auth) [#1920](https://github.com/crypto-org-chain/cosmos-sdk/pull/1920) Backport upstream security and bug fixes, including [GHSA-m5cv-cwvp-25hg](https://github.com/cosmos/cosmos-sdk/security/advisories/GHSA-m5cv-cwvp-25hg).
+
 ### Features
 
 * (x/staking) [#1786](https://github.com/crypto-org-chain/cosmos-sdk/pull/1786) feat(staking): implement hooks to support tiered rewards module in Cronos pos chain
