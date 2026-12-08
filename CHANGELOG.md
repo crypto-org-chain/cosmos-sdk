@@ -40,6 +40,8 @@ Ref: https://keepachangelog.com/en/1.0.0/
 
 ### Breaking Changes
 
+* (x/mint) [#1922](https://github.com/crypto-org-chain/cosmos-sdk/pull/1922) Remove the `Keeper.GetParams` method added in [#1779](https://github.com/crypto-org-chain/cosmos-sdk/pull/1779).
+
 ### State Machine Breaking
 
 * (x/auth) [#1920](https://github.com/crypto-org-chain/cosmos-sdk/pull/1920) Backport upstream security and bug fixes, including [GHSA-m5cv-cwvp-25hg](https://github.com/cosmos/cosmos-sdk/security/advisories/GHSA-m5cv-cwvp-25hg).
