@@ -40,7 +40,7 @@ Ref: https://keepachangelog.com/en/1.0.0/
 
 ### Breaking Changes
 
-* (x/mint) [#XXXX](https://github.com/crypto-org-chain/cosmos-sdk/pull/XXXX) Remove the `Keeper.GetParams` method added in [#1779](https://github.com/crypto-org-chain/cosmos-sdk/pull/1779); chain-main no longer uses `x/mint` (ADR 008).
+* (x/mint) [#1922](https://github.com/crypto-org-chain/cosmos-sdk/pull/1922) Remove the `Keeper.GetParams` method added in [#1779](https://github.com/crypto-org-chain/cosmos-sdk/pull/1779); chain-main no longer uses `x/mint` (ADR 008).
 
 ### State Machine Breaking
 
