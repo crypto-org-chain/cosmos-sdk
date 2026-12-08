@@ -2,6 +2,7 @@ package state
 
 import (
 	"sync"
+	"sync/atomic"
 
 	"go.opentelemetry.io/otel/trace"
 
@@ -16,13 +17,32 @@ type State struct {
 	ctx sdk.Context
 
 	span trace.Span
+
+	// pins is the Manager's reference plus in-flight readers; release, if set, runs when it reaches zero.
+	release func()
+	pins    atomic.Int64
+
+	branchErr error
 }
 
 func NewState(ctx sdk.Context, ms storetypes.CacheMultiStore) *State {
-	return &State{
+	st := &State{
 		MultiStore: ms,
 		ctx:        ctx,
 	}
+	st.pins.Store(1)
+	return st
+}
+
+func (st *State) unpin() {
+	if st.pins.Add(-1) == 0 && st.release != nil {
+		st.release()
+	}
+}
+
+// BranchErr is why check state fell back to the live stores; nil if it branched the committed version or none exists yet.
+func (st *State) BranchErr() error {
+	return st.branchErr
 }
 
 // CacheMultiStore calls and returns a CacheMultiStore on the state's underlying
