@@ -86,9 +86,16 @@ func (app *BaseApp) InitChain(req *abci.RequestInitChain) (*abci.ResponseInitCha
 		}
 	}
 
+	// Reset any genesis-tx events left over from a previous InitChain call in
+	// this process (see ExecuteGenesisTx). Without this, a CometBFT restart at
+	// height 0 that re-runs InitChain before the first FinalizeBlock succeeds
+	// would replay the genesis txs and duplicate their events in the first
+	// block's response.
+	app.genesisEvents = nil
+
 	// initialize states with a correct header
 	app.stateManager.SetState(execModeFinalize, app.cms, initHeader, app.logger, app.streamingManager)
-	app.stateManager.SetState(execModeCheck, app.cms, initHeader, app.logger, app.streamingManager)
+	app.setCheckState(initHeader)
 	finalizeState := app.stateManager.GetState(execModeFinalize)
 
 	// Store the consensus params in the BaseApp's param store. Note, this must be
@@ -107,13 +114,15 @@ func (app *BaseApp) InitChain(req *abci.RequestInitChain) (*abci.ResponseInitCha
 		// handler, the block height is zero by default. However, after Commit is called
 		// the height needs to reflect the true block height.
 		initHeader.Height = req.InitialHeight
-		checkState := app.stateManager.GetState(execModeCheck)
-		checkState.SetContext(checkState.Context().WithBlockHeader(initHeader).
-			WithHeaderInfo(coreheader.Info{
-				ChainID: req.ChainId,
-				Height:  req.InitialHeight,
-				Time:    req.Time,
-			}))
+		if checkState := app.stateManager.GetState(execModeCheck); checkState != nil {
+			checkState.SetContext(checkState.Context().WithBlockHeader(initHeader).
+				WithIsInitialBlock(true).
+				WithHeaderInfo(coreheader.Info{
+					ChainID: req.ChainId,
+					Height:  req.InitialHeight,
+					Time:    req.Time,
+				}))
+		}
 		finalizeState.SetContext(finalizeState.Context().WithBlockHeader(initHeader).
 			WithHeaderInfo(coreheader.Info{
 				ChainID: req.ChainId,
@@ -345,9 +354,13 @@ func (app *BaseApp) ApplySnapshotChunk(req *abci.RequestApplySnapshotChunk) (*ab
 		return &abci.ResponseApplySnapshotChunk{Result: abci.ResponseApplySnapshotChunk_ABORT}, nil
 	}
 
-	_, err := app.snapshotManager.RestoreChunk(req.Chunk)
+	restored, err := app.snapshotManager.RestoreChunk(req.Chunk)
 	switch {
 	case err == nil:
+		if restored {
+			// Init's check state branches the stores the restore just replaced; rebuild it before the next Commit would.
+			app.setCheckState(cmtproto.Header{ChainID: app.chainID})
+		}
 		return &abci.ResponseApplySnapshotChunk{Result: abci.ResponseApplySnapshotChunk_ACCEPT}, nil
 
 	case errors.Is(err, snapshottypes.ErrChunkHashMismatch):
@@ -814,6 +827,12 @@ func (app *BaseApp) internalFinalizeBlock(goCtx context.Context, req *abci.Reque
 		return nil, err
 	}
 
+	// genesis transaction events cannot be returned by ResponseInitChain, so include
+	// them in the first block's response.
+	if req.Height == app.initialHeight {
+		events = append(events, app.genesisEvents...)
+	}
+
 	// NOTE: Header populated here is intentionally partial; it omits Version, LastBlockID,
 	// LastCommitHash, DataHash, ValidatorsHash, ConsensusHash, LastResultsHash, and EvidenceHash.
 	// As a result, the HistoricalInfo headers stored by x/staking are unreliable and cannot reproduce
@@ -1039,6 +1058,11 @@ func (app *BaseApp) FinalizeBlock(req *abci.RequestFinalizeBlock) (res *abci.Res
 	nonOEStart := time.Now()
 	res, err = app.internalFinalizeBlock(context.Background(), req)
 	measureSince(app.metricsCtx(), func() metric.Int64Histogram { return inst.NonOEInternalFinalize }, nonOEStart)
+
+	if err == nil && req.Height == app.initialHeight {
+		app.genesisEvents = nil
+	}
+
 	if res != nil {
 		whStart := time.Now()
 		res.AppHash = app.workingHash()
@@ -1110,17 +1134,11 @@ func (app *BaseApp) Commit() (*abci.ResponseCommit, error) {
 		}
 	}
 
-	// Reset the CheckTx state to the latest committed.
-	//
-	// NOTE: This is safe because CometBFT holds a lock on the mempool for
-	// Commit. Use the header from this latest block.
-	app.stateManager.SetState(execModeCheck, app.cms, header, app.logger, app.streamingManager)
+	app.setCheckState(header)
 
 	app.stateManager.ClearState(execModeFinalize)
 
-	if app.abciHandlers.PrepareCheckStater != nil {
-		app.abciHandlers.PrepareCheckStater(app.stateManager.GetState(execModeCheck).Context())
-	}
+	app.prepareCheckState()
 
 	// The SnapshotIfApplicable method will create the snapshot by starting the goroutine
 	app.snapshotManager.SnapshotIfApplicable(header.Height)

@@ -28,6 +28,8 @@ The headline changes in this release are the removal of three legacy surfaces (`
 * [Behavior Changes Affecting Dapps and Indexers](#behavior-changes-affecting-dapps-and-indexers)
 * [x/feegrant (v0.55.1)](#xfeegrant-v0551)
     * [Fee Allowance Queue Migration](#fee-allowance-queue-migration)
+* [x/auth/vesting (unreleased)](#xauthvesting-unreleased)
+    * [Periodic Vesting Overflow Check](#periodic-vesting-overflow-check)
 
 ## Breaking Changes
 
@@ -215,6 +217,12 @@ Behavior on the fork's `release/v0.55.x` that differs from upstream v0.55.0:
 
 * `x/staking`: an error from the `AfterUnbondingInitiated` hook now fails `MsgUndelegate` and `MsgBeginRedelegate` instead of being logged and ignored. Apps whose staking hooks can return an error must expect those txs to fail.
 * `x/staking`: `Keeper.ValidatorQueueIterator`, `Keeper.UBDQueueIterator` and `Keeper.RedelegationQueueIterator` are removed; end-block reads the pending-slot index (see [Staking Queue Pending-Slot Index](#staking-queue-pending-slot-index-crypto-org-chain-fork)). `DequeueAllMatureRedelegationQueue` now honors its `currTime` argument instead of `HeaderInfo().Time`. Write the three queues only through the keeper's setters, which keep the index in sync.
+* `baseapp`: check state (`CheckTx`, `ReCheckTx`, `Simulate`, `NewContext(true)`) reads the last committed version, not the block in progress. Transient and object stores start empty there, and after `BaseApp.Close` a `CheckTx` or `Simulate` returns an error. Do not use a `NewContext(true)` context across a `Commit`. Limits:
+    * Check state still reads the live stores on a new chain's first block, and when the store cannot branch its latest version (logged and counted in `check_state.live_fallback.count`).
+    * A custom multi-store isolates check state only if `CacheMultiStoreWithVersion` returns a snapshot for the latest version.
+    * Other stores that are not IAVL, such as memory stores, stay live.
+    * An IAVL fast-node read can return the next version's values while that version commits ([cosmos/iavl#1171](https://github.com/cosmos/iavl/issues/1171)).
+    * A `CheckTx` or `Simulate` that spans more than `pruning-keep-recent` commits can read a pruned version (pruning `everything` keeps 2; the default async IAVL pruning allows one commit more). A point read then returns an error, but an iterator can end early without one.
 * `baseapp`: `CheckTx` inserts into the mempool before writing the AnteHandler state, so a custom `Mempool.Insert` or `TxPriority` that reads state from `ctx` sees pre-ante state. The SDK mempools take the nonce from the tx signature and are unaffected.
 * `server`: the default gRPC `max-send-msg-size` drops from ~2GB to 10MB. An `app.toml` that sets `max-send-msg-size` keeps its value (generated files do); one that omits the key gets 10MB. Raise `grpc.max-send-msg-size` if queries return larger responses. **RPC and archive operators of ethermint-based chains such as Cronos:** JSON-RPC `debug_traceTransaction`, `debug_traceBlock*` and large paginated queries go through the app's gRPC server and can exceed 10MB. They fail with `ResourceExhausted` on nodes initialised with `init` and on any `app.toml` that omits the key, so set `max-send-msg-size` explicitly on those nodes.
 
@@ -335,3 +343,9 @@ Chains that started on v0.54 or later are not affected, and grants without an ex
 The feegrant consensus version goes from 2 to 3. `Migrate2to3` runs through `RunMigrations` in the upgrade handler and rewrites every queue entry that has an empty value to an encoded `true`. Entries that already store a value stay unchanged. The v1 → v2 migration now writes an encoded `true` as well.
 
 Affected chains must run this migration before the earliest empty-valued entry expires.
+
+## x/auth/vesting (unreleased)
+
+### Periodic Vesting Overflow Check
+
+`PeriodicVestingAccount.Validate` now checks for int64 overflow after each period length is added ([#26987](https://github.com/cosmos/cosmos-sdk/pull/26987)). Before, period lengths that summed past 2^64 could wrap back to an end time just after the start time and pass validation, so every coin vested almost at once. `MsgCreatePeriodicVestingAccount` with such periods used to succeed and now fails, so all nodes must switch at the same height through a coordinated upgrade. No store migration is needed. Accounts already in state are not touched, but `ValidateGenesis` rejects them, so an exported genesis that contains one fails validation.
