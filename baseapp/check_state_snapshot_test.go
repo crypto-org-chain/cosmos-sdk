@@ -346,6 +346,18 @@ func (p *pausingKVStore) isPaused() bool {
 	return p.paused
 }
 
+func (p *pausingKVStore) sawArmedWrite() bool {
+	p.mu.Lock()
+	written := p.written
+	p.mu.Unlock()
+	select {
+	case <-written:
+		return true
+	default:
+		return false
+	}
+}
+
 func (p *pausingKVStore) Get(key []byte) []byte {
 	value := p.CommitKVStore.Get(key)
 
@@ -383,15 +395,15 @@ type pausingCacheManager struct {
 }
 
 func (m *pausingCacheManager) GetStoreCache(key storetypes.StoreKey, store storetypes.CommitKVStore) storetypes.CommitKVStore {
-	// Only on the first load: the manager keeps a store's first cache, and the store under it, across a reload.
-	if key == capKey2 && m.store.CommitKVStore == nil {
+	// Re-pointed on every load, so the pausing store wraps the live store whether or not the manager keeps its first cache.
+	if key == capKey2 {
 		m.store.CommitKVStore = store
 		store = m.store
 	}
 	return m.CommitKVStoreCacheManager.GetStoreCache(key, store)
 }
 
-// Unwrap returns the IAVL store itself, as rootmulti type-asserts it.
+// Unwrap returns the IAVL store itself, as store/v2 v2.0.0 rootmulti type-asserts it; drop it once the root module pins a fixed store/v2.
 func (m *pausingCacheManager) Unwrap(key storetypes.StoreKey) storetypes.CommitKVStore {
 	store := m.CommitKVStoreCacheManager.Unwrap(key)
 	if paused, ok := store.(*pausingKVStore); ok {
@@ -438,7 +450,6 @@ func (s *CheckStateSnapshotSuite) TestInterBlockCacheKeepsFinalizedWrites() {
 				CommitKVStoreCacheManager: cache.NewCommitKVStoreCacheManager(cache.DefaultCommitKVStoreCacheSize),
 				store:                     paused,
 			}))
-			s.Require().NotNil(paused.CommitKVStore, "pausing store is not under capKey2's cache")
 			// Set only after arming, so the reader's first read of the pending block's key is the miss.
 			var pending atomic.Int64
 			s.checkRead = func(ctx sdk.Context) {
@@ -460,6 +471,7 @@ func (s *CheckStateSnapshotSuite) TestInterBlockCacheKeepsFinalizedWrites() {
 				// on a committed version does, finishes both reads.
 				s.waitForReads(2, paused.isPaused)
 				s.commitBlock(height)
+				s.Require().True(paused.sawArmedWrite(), "block %d's write did not go through the pausing store", height)
 			}
 			// Block lastHeight+1 checks the last write.
 			stopReader()
