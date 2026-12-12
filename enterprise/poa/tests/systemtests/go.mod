@@ -283,3 +283,6 @@ replace (
 	github.com/cosmos/cosmos-sdk/enterprise/poa => ../../
 	github.com/cosmos/cosmos-sdk/tools/systemtests => ../../../../tools/systemtests
 )
+
+// iavl fast index fixes, until a v1.2.x release ships cosmos/iavl#1173 and cosmos/iavl#1175
+replace github.com/cosmos/iavl => github.com/crypto-org-chain/iavl v0.0.0-20261209163303-fce793f358c5
