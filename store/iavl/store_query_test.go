@@ -381,9 +381,7 @@ func (s *QueryTestSuite) TestQueryDuringCommit() {
 		done      = make(chan struct{})
 		errs      = make(chan error, 64)
 	)
-	// iavl reads the newest version from fast storage, which SaveVersion rewrites before
-	// it bumps the version, so the versions with fixed expectations must not be the newest.
-	committed.Store(s.commit())
+	committed.Store(latestVersion)
 	report := func(err error) {
 		select {
 		case errs <- err:
@@ -422,17 +420,36 @@ func (s *QueryTestSuite) TestQueryDuringCommit() {
 		})
 	}
 
-	// BaseApp fills a zero height with the last committed height. What a read of the
-	// latest version returns while the next one is being saved is up to iavl.
-	for _, path := range []string{"/key", "/subspace"} {
+	// BaseApp fills a zero height with the last committed height, which stays the newest
+	// version while the next one is being saved and must still read as it was committed.
+	lastCommitted := make(map[int64][]queryTestCase, commits+1)
+	for i := range commits + 1 {
+		// removed is the key the next version deletes.
+		height, value, removed, removedValue := latestVersion+int64(i), "latest", "key3", "latest"
+		if i > 0 {
+			value = fmt.Sprintf("commit%d", i-1)
+			removed, removedValue = fmt.Sprintf("key5-%d", i-1), "added"
+		}
+		lastCommitted[height] = []queryTestCase{
+			{
+				name:      "key removed by the next version, at the last committed version",
+				req:       types.RequestQuery{Path: "/key", Data: []byte(removed), Height: height},
+				expHeight: height,
+				expValue:  []byte(removedValue),
+			},
+			{
+				name:      "subspace at the last committed version",
+				req:       types.RequestQuery{Path: "/subspace", Data: []byte("key1"), Height: height},
+				expHeight: height,
+				expValue:  s.pairs("key1", value),
+			},
+		}
+	}
+	for i := range lastCommitted[latestVersion] {
 		read(func() error {
-			height := committed.Load()
-			res, err := s.store.Query(&types.RequestQuery{Path: path, Data: []byte("key"), Height: height})
-			if err != nil {
-				return fmt.Errorf("%s at the last committed version: %w", path, err)
-			}
-			if res.Height != height || res.Log != "" {
-				return fmt.Errorf("%s at the last committed version %d: got height %d log %q", path, height, res.Height, res.Log)
+			tc := lastCommitted[committed.Load()][i]
+			if err := s.checkQuery(tc); err != nil {
+				return fmt.Errorf("%s %d: %w", tc.name, tc.req.Height, err)
 			}
 			return nil
 		})

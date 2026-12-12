@@ -298,9 +298,9 @@ func getHeight(tree Tree, req *types.RequestQuery) int64 {
 // explicitly set the height you want to see
 //
 // It reads the immutable tree saved at the response height, never the working
-// tree, which holds uncommitted writes and is mutated by Commit. On iavl v1.2.9 a
-// read at the latest height can still see the next version's fast nodes while
-// SaveVersion runs (cosmos/iavl#1171).
+// tree, which holds uncommitted writes and is mutated by Commit. In an app whose
+// go.mod lacks this repo's iavl replace, a read at the latest height can still see
+// the next version's fast nodes while SaveVersion runs (cosmos/iavl#1171).
 func (st *Store) Query(req *types.RequestQuery) (res *types.ResponseQuery, err error) {
 	if len(req.Data) == 0 {
 		return &types.ResponseQuery{}, errorsmod.Wrap(types.ErrTxDecode, "query cannot be zero length")
