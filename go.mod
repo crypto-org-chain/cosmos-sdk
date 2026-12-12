@@ -337,6 +337,8 @@ require (
 
 // Here are the short-lived replace from the Cosmos SDK
 // Replace here are pending PRs, or version to be tagged
+// iavl fast index fixes, until a v1.2.x release ships cosmos/iavl#1173 and cosmos/iavl#1175
+replace github.com/cosmos/iavl => github.com/crypto-org-chain/iavl v0.0.0-20261209163303-fce793f358c5
 
 // Below are the long-lived replace of the Cosmos SDK
 replace (

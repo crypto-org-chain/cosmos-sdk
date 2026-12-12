@@ -344,3 +344,6 @@ replace (
 	// replace broken goleveldb
 	github.com/syndtr/goleveldb => github.com/syndtr/goleveldb v1.0.1-0.20210819022825-2ae1ddf74ef7
 )
+
+// iavl fast index fixes, until a v1.2.x release ships cosmos/iavl#1173 and cosmos/iavl#1175
+replace github.com/cosmos/iavl => github.com/crypto-org-chain/iavl v0.0.0-20261209163303-fce793f358c5

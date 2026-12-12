@@ -89,3 +89,6 @@ require (
 	golang.org/x/text v0.44.0 // indirect
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20260526163538-3dc84a4a5aaa // indirect
 )
+
+// iavl fast index fixes, until a v1.2.x release ships cosmos/iavl#1173 and cosmos/iavl#1175
+replace github.com/cosmos/iavl => github.com/crypto-org-chain/iavl v0.0.0-20261209163303-fce793f358c5
