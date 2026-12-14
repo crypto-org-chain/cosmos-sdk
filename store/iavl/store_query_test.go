@@ -30,7 +30,6 @@ type QueryTestSuite struct {
 
 	db    dbm.DB
 	store *Store
-	// roots maps each saved version to its root hash.
 	roots map[int64][]byte
 }
 
@@ -424,7 +423,6 @@ func (s *QueryTestSuite) TestQueryDuringCommit() {
 	// version while the next one is being saved and must still read as it was committed.
 	lastCommitted := make(map[int64][]queryTestCase, commits+1)
 	for i := range commits + 1 {
-		// removed is the key the next version deletes.
 		height, value, removed, removedValue := latestVersion+int64(i), "latest", "key3", "latest"
 		if i > 0 {
 			value = fmt.Sprintf("commit%d", i-1)
