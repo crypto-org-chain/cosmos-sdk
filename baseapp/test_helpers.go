@@ -5,6 +5,7 @@ import (
 
 	errorsmod "cosmossdk.io/errors"
 
+	"github.com/cosmos/cosmos-sdk/baseapp/state"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	sdkerrors "github.com/cosmos/cosmos-sdk/types/errors"
 )
@@ -60,17 +61,27 @@ func (app *BaseApp) SimWriteState() {
 	app.stateManager.GetState(execModeFinalize).MultiStore.Write()
 }
 
+func (app *BaseApp) mustCheckState() *state.State {
+	checkState := app.stateManager.GetState(execModeCheck)
+	if checkState == nil {
+		panic(appClosedMsg)
+	}
+	return checkState
+}
+
 // NewContextLegacy returns a new sdk.Context with the provided header
+// A check context reads the last committed version (the live stores when none can be branched) and is not pinned: do not use it across a Commit.
 func (app *BaseApp) NewContextLegacy(isCheckTx bool, header cmtproto.Header) sdk.Context {
 	if isCheckTx {
-		return sdk.NewContext(app.stateManager.GetState(execModeCheck).MultiStore, header, true, app.logger).
+		return sdk.NewContext(app.mustCheckState().MultiStore, header, true, app.logger).
 			WithMinGasPrices(app.gasConfig.MinGasPrices)
 	}
 
 	return sdk.NewContext(app.stateManager.GetState(execModeFinalize).MultiStore, header, false, app.logger)
 }
 
-// NewContext returns a new sdk.Context with a empty header
+// NewContext returns a new sdk.Context with an empty header
+// A check context reads the last committed version (the live stores when none can be branched) and is not pinned: do not use it across a Commit.
 func (app *BaseApp) NewContext(isCheckTx bool) sdk.Context {
 	return app.NewContextLegacy(isCheckTx, cmtproto.Header{})
 }
@@ -95,9 +106,11 @@ func (app *BaseApp) NewUncachedContext(isCheckTx bool, header cmtproto.Header) s
 }
 
 func (app *BaseApp) GetContextForFinalizeBlock(txBytes []byte) sdk.Context {
-	return app.getContextForTx(execModeFinalize, txBytes, -1)
+	return app.getContextForTx(app.stateManager.GetState(execModeFinalize), execModeFinalize, txBytes, -1)
 }
 
+// GetContextForCheckTx returns the context a CheckTx of txBytes runs in.
+// A check context reads the last committed version (the live stores when none can be branched) and is not pinned: do not use it across a Commit.
 func (app *BaseApp) GetContextForCheckTx(txBytes []byte) sdk.Context {
-	return app.getContextForTx(execModeCheck, txBytes, -1)
+	return app.getContextForTx(app.mustCheckState(), execModeCheck, txBytes, -1)
 }
