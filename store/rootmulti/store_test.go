@@ -365,6 +365,17 @@ func TestMultistoreLoadWithUpgrade(t *testing.T) {
 	checkContains(t, ci.StoreInfos, []string{"store1", "restore2", "store4"})
 }
 
+func TestUnmountKeepsNameOfMountedKey(t *testing.T) {
+	store := newMultiStoreWithMounts(dbm.NewMemDB(), pruningtypes.NewPruningOptions(pruningtypes.PruningNothing))
+	require.NoError(t, store.LoadLatestVersion())
+
+	// An unregistered key with a mounted store's name, like a renamed store's old key.
+	store.unmount(map[types.StoreKey]bool{types.NewKVStoreKey(testStoreKey1.Name()): true})
+	require.Same(t, testStoreKey1, store.keysByName[testStoreKey1.Name()])
+	require.Same(t, testStoreKey1, store.mounted.Load().keysByName[testStoreKey1.Name()])
+	require.NotNil(t, store.GetStoreByName(testStoreKey1.Name()))
+}
+
 func TestCommitAndReloadPublishNewStores(t *testing.T) {
 	testCases := []struct {
 		name            string
@@ -410,6 +421,10 @@ func TestCommitAndReloadPublishNewStores(t *testing.T) {
 			require.NotContains(t, store.keysByName, testStoreKey3.Name())
 			require.Contains(t, store.mounted.Load().stores, testStoreKey1)
 			require.NotNil(t, store.GetStoreByName(testStoreKey1.Name()))
+
+			published := store.mounted.Load()
+			store.Commit()
+			require.Same(t, published, store.mounted.Load(), "a commit that removes no store must keep the published view")
 
 			requirePublishedUnchanged(func() {
 				store.MountStoreWithDB(types.NewTransientStoreKey("late"), types.StoreTypeTransient, nil)
@@ -991,10 +1006,7 @@ func newMultiStoreWithModifiedMounts(db dbm.DB, pruningOpts pruningtypes.Pruning
 }
 
 func unmountStore(rootStore *Store, storeKeyName string) {
-	sk := rootStore.keysByName[storeKeyName]
-	delete(rootStore.storesParams, sk)
-	delete(rootStore.keysByName, storeKeyName)
-	rootStore.publish(rootStore.mounted.Load().without(map[types.StoreKey]bool{sk: true}))
+	rootStore.unmount(map[types.StoreKey]bool{rootStore.keysByName[storeKeyName]: true})
 }
 
 func checkStore(t *testing.T, store *Store, expect, got types.CommitID) {

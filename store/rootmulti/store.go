@@ -87,8 +87,10 @@ type mountedStores struct {
 	keysByName      map[string]types.StoreKey
 }
 
-// The result has no keysByName until published.
 func (m *mountedStores) without(removed map[types.StoreKey]bool) *mountedStores {
+	if len(removed) == 0 {
+		return m
+	}
 	keep := func(stores map[types.StoreKey]types.CommitStore) map[types.StoreKey]types.CommitStore {
 		kept := make(map[types.StoreKey]types.CommitStore, len(stores))
 		for key, store := range stores {
@@ -98,13 +100,24 @@ func (m *mountedStores) without(removed map[types.StoreKey]bool) *mountedStores 
 		}
 		return kept
 	}
-	return &mountedStores{stores: keep(m.stores), unwrappedStores: keep(m.unwrappedStores)}
+	names := make(map[string]types.StoreKey, len(m.keysByName))
+	for name, key := range m.keysByName {
+		if !removed[key] {
+			names[name] = key
+		}
+	}
+	return &mountedStores{stores: keep(m.stores), unwrappedStores: keep(m.unwrappedStores), keysByName: names}
 }
 
-// publish copies the name registry into m, since mounts and Commit keep writing the registry.
-func (rs *Store) publish(m *mountedStores) {
-	m.keysByName = maps.Clone(rs.keysByName)
-	rs.mounted.Store(m)
+// Names are matched by key: a renamed store's old key is a new key object that may share a mounted store's name.
+func (rs *Store) unmount(removed map[types.StoreKey]bool) {
+	for key := range removed {
+		delete(rs.storesParams, key)
+		if rs.keysByName[key.Name()] == key {
+			delete(rs.keysByName, key.Name())
+		}
+	}
+	rs.mounted.Store(rs.mounted.Load().without(removed))
 }
 
 var (
@@ -310,11 +323,11 @@ func (rs *Store) loadVersion(ver int64, upgrades *types.StoreUpgrades) error {
 	}
 
 	rs.lastCommitInfo.Store(cInfo)
-	mounted := &mountedStores{stores: newStores, unwrappedStores: newStores}
+	mounted := &mountedStores{stores: newStores, unwrappedStores: newStores, keysByName: maps.Clone(rs.keysByName)}
 	if rs.interBlockCache != nil {
 		mounted.stores = rs.resetAndWrapInterBlockCache(newStores)
 	}
-	rs.publish(mounted)
+	rs.mounted.Store(mounted)
 
 	// load any snapshot heights we missed from disk to be pruned on the next run
 	if err := rs.pruningManager.LoadSnapshotHeights(rs.db); err != nil {
@@ -517,16 +530,7 @@ func (rs *Store) Commit() types.CommitID {
 
 	defer rs.flushMetadata(rs.db, version, cInfo)
 
-	// remove remnants of removed stores
-	if len(rs.removalMap) > 0 {
-		for sk := range rs.removalMap {
-			if _, ok := mounted.stores[sk]; ok {
-				delete(rs.storesParams, sk)
-				delete(rs.keysByName, sk.Name())
-			}
-		}
-		rs.publish(mounted.without(rs.removalMap))
-	}
+	rs.unmount(rs.removalMap)
 
 	// reset the removalMap
 	rs.removalMap = make(map[types.StoreKey]bool)
