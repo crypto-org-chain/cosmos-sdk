@@ -17,6 +17,7 @@ The headline changes in this release are the removal of three legacy surfaces (`
     * [Staking: Key Rotation Wiring and Interface Changes](#staking-key-rotation-wiring-and-interface-changes)
     * [genutil: ExportGenesisFileWithTime Signature](#genutil-exportgenesisfilewithtime-signature)
     * [Upgrade Handler and Store Migrations](#upgrade-handler-and-store-migrations)
+    * [crypto-org-chain Fork Changes](#crypto-org-chain-fork-changes)
 * [Upgrading from v0.53.x](#upgrading-from-v053x)
 * [New Features and Non-Breaking Changes](#new-features-and-non-breaking-changes)
     * [Validator Consensus Key Rotation](#validator-consensus-key-rotation)
@@ -188,6 +189,17 @@ func (app SimApp) RegisterUpgradeHandlers() {
 ```
 
 Add `"params"` to `Deleted` as well if your app still had the `x/params` store mounted.
+
+### crypto-org-chain Fork Changes
+
+Behavior on the fork's `release/v0.55.x-pos` that differs from upstream v0.55.x:
+
+* `baseapp`: check state (`CheckTx`, `ReCheckTx`, `Simulate`, `NewContext(true)`) reads the last committed version, not the block in progress. Transient and object stores start empty there, and after `BaseApp.Close` a `CheckTx` or `Simulate` returns an error. Do not use a `NewContext(true)` context across a `Commit`. Limits:
+    * Check state still reads the live stores on a new chain's first block, and when the store cannot branch its latest version (logged and counted in `check_state.live_fallback.count`).
+    * A custom multi-store isolates check state only if `CacheMultiStoreWithVersion` returns a snapshot for the latest version.
+    * Other stores that are not IAVL, such as memory stores, stay live.
+    * An IAVL fast-node read can return the next version's values while that version commits ([cosmos/iavl#1171](https://github.com/cosmos/iavl/issues/1171)).
+    * A `CheckTx` or `Simulate` that spans more than `pruning-keep-recent` commits can read a pruned version (pruning `everything` keeps 2; the default async IAVL pruning allows one commit more). A point read then returns an error, but an iterator can end early without one.
 
 ## Upgrading from v0.53.x
 
