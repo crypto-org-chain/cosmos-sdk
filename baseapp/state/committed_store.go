@@ -38,7 +38,8 @@ const (
 //   - A pin does not stop IAVL pruning: a run spanning more than pruning-keep-recent commits (one more with
 //     async pruning, the default) can hit a pruned version; a point read panics, which RunTx returns as an
 //     error once its context is built, and an iterator can end early with no error.
-//   - IAVL fast nodes are not versioned and can return the committing version's values (cosmos/iavl#1171).
+//   - In an app whose go.mod lacks this repo's iavl replace, IAVL fast nodes can return the committing
+//     version's values (cosmos/iavl#1171).
 //   - Stores that are neither IAVL nor reset on commit, such as memory stores, stay live.
 func branchCommitted(cms storetypes.CommitMultiStore, logger log.Logger) (storetypes.CacheMultiStore, func(), error) {
 	version := cms.LatestVersion()
