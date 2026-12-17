@@ -62,6 +62,7 @@ Ref: https://keepachangelog.com/en/1.0.0/
 * (baseapp) [#1816](https://github.com/crypto-org-chain/cosmos-sdk/pull/1816) Close multistore opened for historical queries (backport of [#1808](https://github.com/crypto-org-chain/cosmos-sdk/pull/1808) from `release/v0.53.x`).
 * (baseapp) [#1849](https://github.com/crypto-org-chain/cosmos-sdk/pull/1849) Close the query multistore when a gRPC query handler panics out of gas.
 * (x/auth) [#1878](https://github.com/crypto-org-chain/cosmos-sdk/pull/1878) pass request context to CometBFT tx queries
+* (crypto) [#1934](https://github.com/crypto-org-chain/cosmos-sdk/pull/1934) Vendor the openpgp armor codec to drop deprecated `golang.org/x/crypto/openpgp` ([GO-2026-5932](https://pkg.go.dev/vuln/GO-2026-5932)).
 
 ### Deprecated
 
